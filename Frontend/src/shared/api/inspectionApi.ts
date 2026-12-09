@@ -183,6 +183,32 @@ const identityHeaders = (): Record<string, string> => {
   }
 };
 
+export type DashboardPreferencesResponse = {
+  dashboard_column_widths?: number[] | null;
+  emailNotificationsEnabled?: boolean;
+};
+
+/** Fetch the authenticated user's persisted dashboard preferences. */
+export async function fetchDashboardPreferences(): Promise<DashboardPreferencesResponse> {
+  const response = await axios.get(
+    `${API_BASE_URL}/api/users/me/preferences`,
+    { headers: identityHeaders() }
+  );
+  return response.data as DashboardPreferencesResponse;
+}
+
+/** Persist the authenticated user's complete nine-column dashboard width configuration. */
+export async function saveDashboardPreferences(
+  dashboardColumnWidths: number[]
+): Promise<DashboardPreferencesResponse> {
+  const response = await axios.put(
+    `${API_BASE_URL}/api/users/me/preferences`,
+    { dashboard_column_widths: dashboardColumnWidths },
+    { headers: identityHeaders() }
+  );
+  return response.data as DashboardPreferencesResponse;
+}
+
 /**
  * Creates a persistent inspection: uploads the provided document files to
  * the backend (Azure Blob Storage) and registers the inspection in Cosmos DB.

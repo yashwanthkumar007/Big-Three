@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Box,
   Button,
@@ -33,7 +33,6 @@ import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
 import SendOutlinedIcon from "@mui/icons-material/SendOutlined";
 import DoneOutlinedIcon from "@mui/icons-material/DoneOutlined";
 import { Controller, useForm } from "react-hook-form";
-
 import {
   createUser,
   deleteUser,
@@ -51,15 +50,12 @@ import {
 } from "../systemApi";
 import { BRAND_NAVY, fmtDate, fmtDateTime } from "../components/adminUtils";
 import { ConfirmDialog, DetailDialog, SnackBar, type Snack } from "../components/adminUi";
-
 /** Only two account types exist: "user" and "Administrator". */
 const ACCOUNT_TYPES: AccountTypeOption[] = ["user", "Administrator"];
-
 /** Normalize account type strings coming from the backend ("User") to the select option ("user"). */
 const normalizeAccountType = (value: string): AccountTypeOption =>
   value.trim().toLowerCase() === "administrator" ? "Administrator" : "user";
 const STATUSES: UserStatus[] = ["Active", "Inactive", "Locked"];
-
 // Reuse the most recently loaded list during navigation. The background request
 // still runs, so a subsequent visit is immediate without showing stale data forever.
 let cachedUsers: User[] | null = null;
@@ -67,16 +63,13 @@ const COLUMNS = [
   "Username",
   "Email",
   "First Name",
-  "Last Name",
   "Account Type",
   "Status",
-  "Company",
   "Last Login",
   "Created Date",
   "Email Verification",
   "Actions",
 ];
-
 const statusChip = (status: UserStatus) => (
   <Chip
     size="small"
@@ -85,7 +78,6 @@ const statusChip = (status: UserStatus) => (
     sx={{ fontWeight: 600 }}
   />
 );
-
 const verificationChip = (
   verified: boolean | undefined,
   sendingUserId: string | null,
@@ -124,6 +116,68 @@ const verificationChip = (
   );
 };
 
+/** Displays the complete cell value on hover without changing the table width. */
+function TruncatedCell({
+  value,
+  fontWeight = 400,
+}: {
+  value: string | number | null | undefined;
+  fontWeight?: number;
+}) {
+  const displayValue =
+    value === null || value === undefined || String(value).trim() === ""
+      ? "N/A"
+      : String(value);
+
+  const textRef = useRef<HTMLSpanElement | null>(null);
+  const [isOverflowed, setIsOverflowed] = useState(false);
+
+  useEffect(() => {
+    const element = textRef.current;
+    if (!element) return;
+
+    const checkOverflow = () => {
+      setIsOverflowed(element.scrollWidth > element.clientWidth + 1);
+    };
+
+    checkOverflow();
+
+    // Re-check when the table column changes size (for example, on resize).
+    const observer = new ResizeObserver(checkOverflow);
+    observer.observe(element);
+
+    return () => observer.disconnect();
+  }, [displayValue]);
+
+  return (
+    <Tooltip
+      title={isOverflowed ? displayValue : ""}
+      arrow
+      placement="top"
+      enterDelay={300}
+      disableHoverListener={!isOverflowed}
+      disableFocusListener={!isOverflowed}
+      disableTouchListener={!isOverflowed}
+    >
+      <Box
+        ref={textRef}
+        component="span"
+        sx={{
+          display: "block",
+          width: "100%",
+          minWidth: 0,
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+          fontWeight,
+        }}
+      >
+        {displayValue}
+      </Box>
+    </Tooltip>
+  );
+}
+
 type FormValues = {
   username: string;
   email: string;
@@ -136,16 +190,13 @@ type FormValues = {
   confirmPassword: string;
   emailNotificationEnabled: string;
 };
-
 type ConfirmKind = "disable" | "enable" | "reset" | "delete";
-
 const CONFIRM_TEXT: Record<ConfirmKind, (name: string) => string> = {
   disable: (n) => `Disable the account "${n}"? The user will no longer be able to log in.`,
   enable: (n) => `Re-enable the account "${n}"?`,
   reset: (n) => `Send a password reset for "${n}"? The user will be required to set a new password at next login.`,
   delete: (n) => `Permanently delete the user "${n}"? This action cannot be undone.`,
 };
-
 function UserFormDialog({
   open,
   user,
@@ -168,7 +219,6 @@ function UserFormDialog({
     getValues,
     formState: { errors },
   } = useForm<FormValues>();
-
   useEffect(() => {
     if (open) {
       reset(
@@ -200,7 +250,6 @@ function UserFormDialog({
       );
     }
   }, [open, user, reset]);
-
   const save = async (values: FormValues) => {
     setBusy(true);
     setError(null);
@@ -239,7 +288,6 @@ function UserFormDialog({
       setBusy(false);
     }
   };
-
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle sx={{ fontWeight: 700, color: "#fff", bgcolor: BRAND_NAVY, py: 2.5, borderBottom: "1px solid rgba(255,255,255,.12)" }}>{user ? "Edit User" : "Add User"}</DialogTitle>
@@ -249,7 +297,6 @@ function UserFormDialog({
             {error}
           </Typography>
         )}
-
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 2, pt: 0.5 }}>
           <Controller
             name="username"
@@ -267,7 +314,6 @@ function UserFormDialog({
               />
             )}
           />
-
           <Controller
             name="email"
             control={control}
@@ -291,7 +337,6 @@ function UserFormDialog({
               />
             )}
           />
-
           <Controller
             name="firstName"
             control={control}
@@ -306,7 +351,6 @@ function UserFormDialog({
               />
             )}
           />
-
           <Controller
             name="lastName"
             control={control}
@@ -321,7 +365,6 @@ function UserFormDialog({
               />
             )}
           />
-
           <Controller
             name="accountType"
             control={control}
@@ -335,13 +378,11 @@ function UserFormDialog({
               </TextField>
             )}
           />
-
           <Controller
             name="company"
             control={control}
             render={({ field }) => <TextField {...field} label="Company" size="small" />}
           />
-
           <Controller
             name="accountStatus"
             control={control}
@@ -355,7 +396,6 @@ function UserFormDialog({
               </TextField>
             )}
           />
-
           <Controller
             name="emailNotificationEnabled"
             control={control}
@@ -366,7 +406,6 @@ function UserFormDialog({
               </TextField>
             )}
           />
-
           {!user && (
             <>
               <Controller
@@ -390,7 +429,6 @@ function UserFormDialog({
                   />
                 )}
               />
-
               <Controller
                 name="confirmPassword"
                 control={control}
@@ -413,7 +451,6 @@ function UserFormDialog({
           )}
         </Box>
       </DialogContent>
-
       <DialogActions sx={{ px: 3, py: 2 }}>
         <Button onClick={onClose} color="inherit">
           Cancel
@@ -425,7 +462,6 @@ function UserFormDialog({
     </Dialog>
   );
 }
-
 export default function UserManagementPage() {
   const [users, setUsers] = useState<User[] | null>(cachedUsers);
   const [error, setError] = useState<string | null>(null);
@@ -441,16 +477,13 @@ export default function UserManagementPage() {
   const [sending, setSending] = useState<string | null>(null);
   const [downloading, setDownloading] = useState<"pdf" | "xlsx" | null>(null);
   const [downloadMenuAnchor, setDownloadMenuAnchor] = useState<HTMLElement | null>(null);
-
   const load = () => {
     getUsers()
       .then(setUsers)
       .catch((err: Error) => setError(err.message));
   };
-
   useEffect(() => {
     let active = true;
-
     const doLoad = async () => {
       try {
         const data = await getUsers();
@@ -460,19 +493,16 @@ export default function UserManagementPage() {
         if (active) setError(err instanceof Error ? err.message : "Failed to load users.");
       }
     };
-
     void doLoad();
     return () => {
       active = false;
     };
   }, []);
-
   const emails = useMemo(() => (users ?? []).map((user) => user.email), [users]);
   const paged = useMemo(
     () => (users ?? []).slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage),
     [users, page, rowsPerPage]
   );
-
   const handleDownload = async (format: "pdf" | "xlsx") => {
     setDownloadMenuAnchor(null);
     setDownloading(format);
@@ -484,7 +514,6 @@ export default function UserManagementPage() {
       setError(err instanceof Error ? err.message : "Failed to download users.");
     } finally { setDownloading(null); }
   };
-
   const handleSendVerification = async (user: User) => {
     if (sending === user.id) return;
     setSending(user.id);
@@ -511,7 +540,6 @@ export default function UserManagementPage() {
       setSending(null);
     }
   };
-
   const runAction = async () => {
     if (!confirmAction || !confirmTarget) return;
     setBusy(true);
@@ -520,7 +548,6 @@ export default function UserManagementPage() {
       else if (confirmAction === "enable") await enableUser(confirmTarget.id);
       else if (confirmAction === "reset") await resetUserPassword(confirmTarget.id);
       else await deleteUser(confirmTarget.id);
-
       setSnack({
         message:
           confirmAction === "disable"
@@ -541,23 +568,20 @@ export default function UserManagementPage() {
       setBusy(false);
     }
   };
-
   const detailRows = viewUser
     ? ([
         ["Username:", viewUser.username],
         ["Email:", viewUser.email],
-        ["First Name:", viewUser.firstName],
-        ["Last Name:", viewUser.lastName],
+        ["First Name:", viewUser.firstName || "N/A"],
+        ["Last Name:", viewUser.lastName || "N/A"],
         ["Account Type:", viewUser.accountType],
         ["Account Status:", viewUser.accountStatus],
-        ["Company:", viewUser.company],
         ["Last Login:", fmtDateTime(viewUser.lastLogin)],
         ["Password Expiry:", fmtDateTime(viewUser.passwordExpiry)],
         ["Creation Date:", fmtDateTime(viewUser.createdAt)],
         ["Email Notification:", viewUser.emailNotificationEnabled ? "Enabled" : "Disabled"],
       ] as Array<[string, string]>)
     : [];
-
   return (
     <Box sx={{ p: { xs: 2, md: 4 }, background: "linear-gradient(180deg,#F7F8FC 0%,#EEF1FA 100%)", minHeight: "100vh" }}>
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 3, p: 3, borderRadius: 3, bgcolor: "#fff", boxShadow: "0 10px 30px rgba(42,39,110,.08)" }}>
@@ -591,15 +615,35 @@ export default function UserManagementPage() {
         </Button>
         </Box>
       </Box>
-
       {error && (
         <Typography color="error" sx={{ mb: 2 }}>
           {error}
         </Typography>
       )}
-
-      <TableContainer sx={{ border: "1px solid rgba(42,39,110,.08)", borderRadius: 3, bgcolor: "#fff", overflow: "hidden", boxShadow: "0 12px 35px rgba(42,39,110,.08)" }}>
-        <Table size="small">
+      <TableContainer
+        sx={{
+          border: "1px solid rgba(42,39,110,.08)",
+          borderRadius: 3,
+          bgcolor: "#fff",
+          overflowX: "hidden",
+          overflowY: "hidden",
+          boxShadow: "0 12px 35px rgba(42,39,110,.08)",
+          width: "100%",
+          "& .MuiTable-root": { width: "100%", minWidth: 0, tableLayout: "fixed" },
+        }}
+      >
+        <Table size="small" sx={{ width: "100%", minWidth: 0, tableLayout: "fixed" }}>
+          <colgroup>
+            <col style={{ width: "10%" }} />
+            <col style={{ width: "14%" }} />
+            <col style={{ width: "12%" }} />
+            <col style={{ width: "10%" }} />
+            <col style={{ width: "8%" }} />
+            <col style={{ width: "11%" }} />
+            <col style={{ width: "9%" }} />
+            <col style={{ width: "12%" }} />
+            <col style={{ width: "14%" }} />
+          </colgroup>
           <TableHead>
             <TableRow sx={{ bgcolor: "#F4F5FB" }}>
               {COLUMNS.map((header) => (
@@ -625,27 +669,71 @@ export default function UserManagementPage() {
             ) : (
               paged.map((user) => (
                 <TableRow key={user.id} hover sx={{ transition: "all .2s ease", "&:hover": { bgcolor: "rgba(42,39,110,.04)", transform: "scale(1.001)" } }}>
-                  <TableCell sx={{ fontWeight: 600 }}>{user.username}</TableCell>
-                  <TableCell>{user.email}</TableCell>
-                  <TableCell>{user.firstName}</TableCell>
-                  <TableCell>{user.lastName}</TableCell>
-                  <TableCell>{user.accountType}</TableCell>
-                  <TableCell>{statusChip(user.accountStatus)}</TableCell>
-                  <TableCell>{user.company}</TableCell>
-                  <TableCell sx={{ whiteSpace: "nowrap" }}>{fmtDateTime(user.lastLogin)}</TableCell>
-                  <TableCell sx={{ whiteSpace: "nowrap" }}>{fmtDate(user.createdAt)}</TableCell>
-                  <TableCell sx={{ whiteSpace: "nowrap" }}>
-                    {verificationChip(user.emailVerified, sending, user.id)}
+                  <TableCell sx={{ overflow: "hidden", maxWidth: 0 }}>
+                    <TruncatedCell value={user.username} fontWeight={600} />
                   </TableCell>
-                  <TableCell sx={{ whiteSpace: "nowrap" }}>
-                    <Tooltip title="View">
-                      <IconButton size="small" onClick={() => setViewUser(user)}>
+                  <TableCell sx={{ overflow: "hidden", maxWidth: 0 }}>
+                    <TruncatedCell value={user.email} />
+                  </TableCell>
+                  <TableCell sx={{ overflow: "hidden", maxWidth: 0 }}>
+                    <TruncatedCell value={user.firstName} />
+                  </TableCell>
+                  <TableCell sx={{ overflow: "hidden", maxWidth: 0 }}>
+                    <TruncatedCell value={user.accountType} />
+                  </TableCell>
+                  <TableCell sx={{ overflow: "hidden", maxWidth: 0 }}>
+                    <Tooltip title={user.accountStatus || "N/A"} arrow placement="top">
+                      <Box component="span" sx={{ display: "inline-flex", maxWidth: "100%" }}>
+                        {statusChip(user.accountStatus)}
+                      </Box>
+                    </Tooltip>
+                  </TableCell>
+                  <TableCell sx={{ whiteSpace: "nowrap", overflow: "hidden", maxWidth: 0 }}>
+                    <TruncatedCell value={fmtDateTime(user.lastLogin)} />
+                  </TableCell>
+                  <TableCell sx={{ whiteSpace: "nowrap", overflow: "hidden", maxWidth: 0 }}>
+                    <TruncatedCell value={fmtDate(user.createdAt)} />
+                  </TableCell>
+                  <TableCell sx={{ whiteSpace: "nowrap", overflow: "hidden", maxWidth: 0 }}>
+                    <Tooltip
+                      title={sending === user.id ? "Sending..." : user.emailVerified ? "Verified" : "Unverified"}
+                      arrow
+                      placement="top"
+                    >
+                      <Box component="span" sx={{ display: "inline-flex", maxWidth: "100%" }}>
+                        {verificationChip(user.emailVerified, sending, user.id)}
+                      </Box>
+                    </Tooltip>
+                  </TableCell>
+                  <TableCell
+                    sx={{
+                      width: "14%",
+                      minWidth: 0,
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      px: 0.5,
+                    }}
+                  >
+                    <Box
+                      sx={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        flexWrap: "nowrap",
+                        whiteSpace: "nowrap",
+                        width: "100%",
+                        minWidth: 0,
+                      }}
+                    >
+                    <Tooltip title="View" arrow>
+                      <IconButton size="small" sx={{ p: 0.25 }} onClick={() => setViewUser(user)}>
                         <VisibilityOutlinedIcon fontSize="small" />
                       </IconButton>
                     </Tooltip>
-                    <Tooltip title="Edit">
+                    <Tooltip title="Edit" arrow>
                       <IconButton
                         size="small"
+                        sx={{ p: 0.25 }}
                         onClick={() => {
                           setEditUser(user);
                           setFormOpen(true);
@@ -654,16 +742,17 @@ export default function UserManagementPage() {
                         <EditOutlinedIcon fontSize="small" />
                       </IconButton>
                     </Tooltip>
-                    <Tooltip title="Send Verification Email">
+                    <Tooltip title="Send Verification Email" arrow>
                       <IconButton
                         size="small"
-                        onClick={() => handleSendVerification(user)}
-                        disabled={sending !== null || user.emailVerified}
                         sx={{
+                          p: 0.25,
                           color: user.emailVerified ? "success.main" : "primary.main",
                           "&:hover": { bgcolor: user.emailVerified ? "transparent" : "rgba(42,39,110,.06)" },
                           "&.Mui-disabled": { color: "success.main", bgcolor: "transparent" },
                         }}
+                        onClick={() => handleSendVerification(user)}
+                        disabled={sending !== null || user.emailVerified}
                       >
                         {sending === user.id ? (
                           <CircularProgress size={16} sx={{ color: "primary.main" }} />
@@ -674,9 +763,10 @@ export default function UserManagementPage() {
                         )}
                       </IconButton>
                     </Tooltip>
-                    <Tooltip title={user.accountStatus === "Active" ? "Disable" : "Enable"}>
+                    <Tooltip title={user.accountStatus === "Active" ? "Disable" : "Enable"} arrow>
                       <IconButton
                         size="small"
+                        sx={{ p: 0.25 }}
                         onClick={() => {
                           setConfirmAction(user.accountStatus === "Active" ? "disable" : "enable");
                           setConfirmTarget(user);
@@ -689,9 +779,10 @@ export default function UserManagementPage() {
                         )}
                       </IconButton>
                     </Tooltip>
-                    <Tooltip title="Reset Password">
+                    <Tooltip title="Reset Password" arrow>
                       <IconButton
                         size="small"
+                        sx={{ p: 0.25 }}
                         onClick={() => {
                           setConfirmAction("reset");
                           setConfirmTarget(user);
@@ -700,10 +791,11 @@ export default function UserManagementPage() {
                         <LockResetOutlinedIcon fontSize="small" />
                       </IconButton>
                     </Tooltip>
-                    <Tooltip title="Delete">
+                    <Tooltip title="Delete" arrow>
                       <IconButton
                         size="small"
                         color="error"
+                        sx={{ p: 0.25 }}
                         onClick={() => {
                           setConfirmAction("delete");
                           setConfirmTarget(user);
@@ -712,6 +804,7 @@ export default function UserManagementPage() {
                         <DeleteOutlineOutlinedIcon fontSize="small" />
                       </IconButton>
                     </Tooltip>
+                    </Box>
                   </TableCell>
                 </TableRow>
               ))
@@ -731,7 +824,6 @@ export default function UserManagementPage() {
           rowsPerPageOptions={[5, 10, 25]}
         />
       </TableContainer>
-
       <UserFormDialog
         open={formOpen}
         user={editUser}
@@ -742,14 +834,12 @@ export default function UserManagementPage() {
           load();
         }}
       />
-
       <DetailDialog
         open={Boolean(viewUser)}
         title="User Profile"
         rows={detailRows}
         onClose={() => setViewUser(null)}
       />
-
       <ConfirmDialog
         open={Boolean(confirmAction)}
         title="Please Confirm"
@@ -760,9 +850,7 @@ export default function UserManagementPage() {
         onClose={() => setConfirmAction(null)}
         onConfirm={runAction}
       />
-
       <SnackBar snack={snack} onClose={() => setSnack(null)} />
     </Box>
   );
 }
-

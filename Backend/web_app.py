@@ -23,6 +23,7 @@ import re
 import sys
 import threading
 import uuid
+import math
 from datetime import datetime, timezone
 from flask import Flask, request, jsonify, send_from_directory, render_template_string
 
@@ -1135,40 +1136,77 @@ def api_change_password():
         return jsonify({"error": str(exc)}), 500
 
 
-@app.route("/api/users/me/preferences", methods=["PUT"])
-def api_update_preferences():
-    """Update the authenticated user's preferences in Cosmos DB.
+@app.route("/api/users/me/preferences", methods=["GET", "PUT"])
+def api_user_preferences():
+    """Read or update preferences owned by the authenticated user."""
+    user, error = _authenticated_identity()
+    if error:
+        return error
 
-    Expects JSON body: { "emailNotificationsEnabled": true/false }
-    """
-    user_email = request.headers.get("X-User-Email", "").strip().lower()
-    if not user_email:
-        return jsonify({"error": "X-User-Email header is required."}), 400
+    if request.method == "GET":
+        return jsonify({
+            "dashboard_column_widths":
+                user.get("dashboard_column_widths"),
+            "emailNotificationsEnabled":
+                user.get("emailNotificationsEnabled"),
+        }), 200
 
-    payload = request.get_json(silent=True) or {}
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "A JSON request body is required."}), 400
+
+    dashboard_widths = payload.get("dashboard_column_widths")
     email_notifications = payload.get("emailNotificationsEnabled")
-    if email_notifications is None:
-        return jsonify({"error": "emailNotificationsEnabled is required."}), 400
+
+    if dashboard_widths is None and email_notifications is None:
+        return jsonify({
+            "error":
+                "Provide dashboard_column_widths and/or emailNotificationsEnabled."
+        }), 400
+
+    if dashboard_widths is not None:
+        if not isinstance(dashboard_widths, list) or len(dashboard_widths) != 9:
+            return jsonify({
+                "error": "dashboard_column_widths must contain exactly nine widths."
+            }), 400
+        if any(
+            isinstance(width, bool)
+            or not isinstance(width, (int, float))
+            or not math.isfinite(float(width))
+            or float(width) <= 0
+            for width in dashboard_widths
+        ):
+            return jsonify({
+                "error": "Dashboard column widths must be finite positive numbers."
+            }), 400
+        numeric_widths = [float(width) for width in dashboard_widths]
+        if abs(sum(numeric_widths) - 100.0) > 0.01:
+            return jsonify({
+                "error": "Dashboard column widths must total 100 percent."
+            }), 400
 
     try:
-        # Find the user in Cosmos DB
-        users = cosmos_query_documents(
-            "users",
-            {
-                "query": "SELECT * FROM c WHERE LOWER(c.email) = LOWER(@email)",
-                "parameters": [{"name": "@email", "value": user_email}],
-            },
-        )
-        if not users:
-            return jsonify({"error": "User not found."}), 404
+        merged = dict(user)
+        if dashboard_widths is not None:
+            merged["dashboard_column_widths"] = [
+                float(width) for width in dashboard_widths
+            ]
+        if email_notifications is not None:
+            if not isinstance(email_notifications, bool):
+                return jsonify({
+                    "error": "emailNotificationsEnabled must be a boolean."
+                }), 400
+            merged["emailNotificationsEnabled"] = email_notifications
 
-        user = users[0]
-        user["emailNotificationsEnabled"] = bool(email_notifications)
-
-        # Update the user document in Cosmos DB
-        result = cosmos_upsert_document("users", user)
-        return jsonify({"emailNotificationsEnabled": result.get("emailNotificationsEnabled", bool(email_notifications))}), 200
+        result = cosmos_upsert_document("users", merged)
+        return jsonify({
+            "dashboard_column_widths":
+                result.get("dashboard_column_widths"),
+            "emailNotificationsEnabled":
+                result.get("emailNotificationsEnabled"),
+        }), 200
     except Exception as exc:
+        logger.exception("Failed to persist user preferences")
         return jsonify({"error": str(exc)}), 500
 
 
